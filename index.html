@@ -280,7 +280,17 @@ html.js-on .static-fallback { display: none !important; }
 }
 
 /* Menu Grid */
-.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
+.days-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+.days-toolbar-hint { font-size: 12px; color: var(--muted); }
+.days-toolbar-actions { display: flex; gap: 6px; }
+.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; align-items: start; }
 .day-card {
     min-width: 0;
     display: flex;
@@ -291,8 +301,46 @@ html.js-on .static-fallback { display: none !important; }
     background: var(--surface);
     box-shadow: var(--shadow);
 }
-.day-header { padding: 10px 11px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
-.day-header strong { display: block; font-size: 15.5px; margin-bottom: 4px; }
+.day-header {
+    width: 100%;
+    border: 0;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+    padding: 10px 11px;
+    background: var(--surface-soft);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: background .12s ease;
+}
+.day-header:hover { background: #e3ece5; }
+.day-header-top {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.day-header strong { display: block; font-size: 15.5px; margin: 0; }
+.day-chevron {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: var(--muted);
+    background: rgba(255, 255, 255, .65);
+    transition: transform .18s ease;
+    flex-shrink: 0;
+}
+.day-card.is-collapsed .day-header { border-bottom: 0; }
+.day-card.is-collapsed .day-chevron { transform: rotate(-90deg); }
+.day-card.is-collapsed .day-meals,
+.day-card.is-collapsed .day-total { display: none; }
 .day-header-pills { display: flex; flex-wrap: wrap; gap: 4px; }
 .day-meals { display: flex; flex: 1; flex-direction: column; }
 .menu-meal {
@@ -654,7 +702,8 @@ details[open] .details-marker { transform: rotate(45deg); }
     @page { size: A4; margin: 10mm; }
     body { background: #fff; font-size: 10pt; padding-bottom: 0; }
     .container { width: 100%; }
-    .app-header, .nav-shell, .main-nav, .week-bar, .dirty-banner, .basket-toolbar, .meal-filter-bar, .btn, .source-link { display: none !important; }
+    .app-header, .nav-shell, .main-nav, .week-bar, .dirty-banner, .basket-toolbar, .meal-filter-bar, .days-toolbar, .day-chevron, .btn, .source-link { display: none !important; }
+    .day-card.is-collapsed .day-meals, .day-card.is-collapsed .day-total { display: flex !important; }
     .summary-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
     .week-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
     .day-card, .recipe-card, .department { box-shadow: none; break-inside: avoid; }
@@ -696,6 +745,8 @@ html[data-theme="dark"] .nav-shell {
     background: rgba(19, 25, 22, .96);
 }
 html[data-theme="dark"] .menu-meal:hover { background: #232e28; }
+html[data-theme="dark"] .day-header:hover { background: #2b3a33; }
+html[data-theme="dark"] .day-chevron { background: rgba(255, 255, 255, .08); color: var(--text); }
 html[data-theme="dark"] .day-total,
 html[data-theme="dark"] .ingredients,
 html[data-theme="dark"] .shopping-table thead th,
@@ -911,6 +962,7 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
             recipeMealFilter: "all",
             focusedRecipeId: null,
             hideChecked: false,
+            collapsedDays: { "1": [], "2": [], "3": [], "4": [] },
             checked: { "1": {}, "2": {}, "3": {}, "4": {} },
             filtersDirty: false,
         };
@@ -924,7 +976,12 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed.people) || !parsed.people.length) return def;
             if (!Array.isArray(parsed.weeks) || parsed.weeks.length !== 4) return def;
-            const merged = { ...def, ...parsed, checked: { "1": {}, "2": {}, "3": {}, "4": {}, ...(parsed.checked || {}) } };
+            const merged = {
+                ...def,
+                ...parsed,
+                collapsedDays: { "1": [], "2": [], "3": [], "4": [], ...(parsed.collapsedDays || {}) },
+                checked: { "1": {}, "2": {}, "3": {}, "4": {}, ...(parsed.checked || {}) },
+            };
             if (!TABS.includes(merged.activeTab)) merged.activeTab = "menu";
             return merged;
         } catch {
@@ -990,6 +1047,7 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
                     seed: state.seed,
                     activeWeek: state.activeWeek,
                     hideChecked: state.hideChecked,
+                    collapsedDays: state.collapsedDays,
                     checked: state.checked,
                     filtersDirty: state.filtersDirty,
                 });
@@ -1012,6 +1070,7 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
                         state = {
                             ...state,
                             ...parsed,
+                            collapsedDays: { "1": [], "2": [], "3": [], "4": [], ...(parsed.collapsedDays || {}) },
                             checked: { "1": {}, "2": {}, "3": {}, "4": {}, ...(parsed.checked || {}) },
                         };
                         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
@@ -1552,7 +1611,12 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
             summaryCards.push(`<div class="summary-card"><strong>${fmtNum(avgP)} г</strong><span>средний белок/день</span></div>`);
         }
 
+        const collapsedSet = new Set((state.collapsedDays && state.collapsedDays[String(wNum)]) || []);
+        const allCollapsed = collapsedSet.size >= 7;
+
         const dayCardsHtml = days.map((day, dIdx) => {
+            const dayNum = dIdx + 1;
+            const isCollapsed = collapsedSet.has(dayNum);
             const totals = people.map(() => ({ k: 0, p: 0, f: 0, c: 0 }));
             const mealsHtml = day.map((id, mIdx) => {
                 const dish = DISH_BY_ID.get(id);
@@ -1578,8 +1642,11 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
                 </div>`;
             }).join("");
 
-            return `<article class="day-card">
-                <header class="day-header"><strong>День ${dIdx + 1}</strong><div class="day-header-pills">${headerPills}</div></header>
+            return `<article class="day-card${isCollapsed ? " is-collapsed" : ""}" data-day-card="${dayNum}">
+                <button type="button" class="day-header" data-toggle-day="${dayNum}" aria-expanded="${!isCollapsed}">
+                    <span class="day-header-top"><strong>День ${dayNum}</strong><span class="day-chevron" aria-hidden="true">▾</span></span>
+                    <span class="day-header-pills">${headerPills}</span>
+                </button>
                 <div class="day-meals">${mealsHtml}</div>
                 <footer class="day-total">${footerRows}</footer>
             </article>`;
@@ -1587,12 +1654,18 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
 
         elViewRoot.innerHTML = `
             <div class="view-head">
-                <div><h1>Меню — Неделя ${wNum}</h1><p>Нажмите на любое блюдо, чтобы сразу перейти к его рецепту и граммовкам во вкладке «Рецепты».</p></div>
+                <div><h1>Меню — Неделя ${wNum}</h1><p>Нажмите на шапку дня, чтобы свернуть его, или на блюдо — чтобы открыть рецепт.</p></div>
                 <button class="btn btn-secondary" type="button" data-goto-tab="basket">Открыть корзину недели ${wNum} →</button>
             </div>
             ${renderWeekSwitcherHtml()}
             ${renderNoticeHtml()}
             <div class="summary-grid">${summaryCards.join("")}</div>
+            <div class="days-toolbar">
+                <span class="days-toolbar-hint">Свёрнуто дней: ${collapsedSet.size} из 7</span>
+                <div class="days-toolbar-actions">
+                    <button class="btn btn-sm btn-secondary" type="button" data-collapse-all="${allCollapsed ? "expand" : "collapse"}">${allCollapsed ? "Развернуть все дни" : "Свернуть все дни"}</button>
+                </div>
+            </div>
             <div class="week-grid">${dayCardsHtml}</div>
         `;
     }
@@ -2044,6 +2117,30 @@ html[data-theme="dark"] .nav-tab[aria-selected="true"] { background: var(--accen
         if (btn) switchTab(btn.dataset.gotoTab);
     });
     elViewRoot.addEventListener("click", (e) => {
+        const toggleDayBtn = e.target.closest("[data-toggle-day]");
+        if (toggleDayBtn) {
+            const wKey = String(state.activeWeek);
+            const dayNum = Number(toggleDayBtn.dataset.toggleDay);
+            if (!state.collapsedDays) state.collapsedDays = { "1": [], "2": [], "3": [], "4": [] };
+            const list = new Set(state.collapsedDays[wKey] || []);
+            if (list.has(dayNum)) list.delete(dayNum);
+            else list.add(dayNum);
+            state.collapsedDays[wKey] = Array.from(list).sort((a, b) => a - b);
+            haptic("select");
+            saveState();
+            renderMenuView();
+            return;
+        }
+        const collapseAllBtn = e.target.closest("[data-collapse-all]");
+        if (collapseAllBtn) {
+            const wKey = String(state.activeWeek);
+            if (!state.collapsedDays) state.collapsedDays = { "1": [], "2": [], "3": [], "4": [] };
+            state.collapsedDays[wKey] = collapseAllBtn.dataset.collapseAll === "collapse" ? [1, 2, 3, 4, 5, 6, 7] : [];
+            haptic("select");
+            saveState();
+            renderMenuView();
+            return;
+        }
         const weekBtn = e.target.closest("[data-week-btn]");
         if (weekBtn) {
             haptic("select");
